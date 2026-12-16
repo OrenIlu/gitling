@@ -513,3 +513,20 @@ input.field { user-select: text; -webkit-user-select: text; }
 
 /* keep the commit box in view when there are many changes */
 .file-list { max-height: 248px; overflow-y: auto; }
+
+/* merge action in the branch switcher */
+.dd-item .merge-btn {
+  display: none;
+  margin-left: auto;
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.dd-item:hover .merge-btn, .dd-item.sel .merge-btn { display: inline-block; }
+.dd-item .merge-btn:hover { background: color-mix(in srgb, var(--accent) 25%, transparent); }
+.dd-warn .t.merge-t { color: var(--accent); }

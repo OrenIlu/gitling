@@ -339,8 +339,13 @@ fn plural(n: u32, word: &str) -> String {
     format!("{n} {word}{}", if n == 1 { "" } else { "s" })
 }
 
+fn merge_in_progress(repo: &str) -> bool {
+    git_dir(repo).map(|d| d.join("MERGE_HEAD").exists()).unwrap_or(false)
+}
+
 pub fn commit(repo: &str, paths: &[String], message: &str) -> GResult<String> {
-    if paths.is_empty() {
+    let merging = merge_in_progress(repo);
+    if paths.is_empty() && !merging {
         return Err(GitError::msg("Nothing selected to commit"));
     }
     let spec = paths.join("\0");
@@ -360,12 +365,59 @@ pub fn commit(repo: &str, paths: &[String], message: &str) -> GResult<String> {
         let add_spec = to_add.join("\0");
         run(repo, &["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"], Some(add_spec.as_bytes()))?;
     }
+    if merging {
+        // A merge can't be committed partially: conclude it with everything staged.
+        if message.trim().is_empty() {
+            run(repo, &["commit", "--no-edit"], None)?;
+        } else {
+            run(repo, &["commit", "-m", message], None)?;
+        }
+        return Ok("✓ Merge committed".into());
+    }
     run(
         repo,
         &["commit", "-m", message, "--pathspec-from-file=-", "--pathspec-file-nul"],
         Some(spec.as_bytes()),
     )?;
     Ok(format!("✓ Committed {}", plural(paths.len() as u32, "file")))
+}
+
+/// Merges `branch` (local or remote-tracking, e.g. "origin/x") into the current branch.
+pub fn merge(repo: &str, branch: &str) -> GResult<String> {
+    let st = status(repo)?;
+    let current = st.branch.ok_or_else(|| GitError::msg("Detached HEAD — check out a branch to merge into"))?;
+    if st.files.iter().any(|f| f.conflict) || merge_in_progress(repo) {
+        return Err(GitError::msg("A merge is already in progress — finish or abort it first"));
+    }
+    let before = git(repo, &["rev-parse", "HEAD"]).unwrap_or_default().trim().to_string();
+    match run(repo, &["merge", "--no-edit", branch], None) {
+        Ok((out, _)) => {
+            if out.contains("Already up to date") {
+                return Ok(format!("✓ {current} already contains {branch}"));
+            }
+            let after = git(repo, &["rev-parse", "HEAD"]).unwrap_or_default().trim().to_string();
+            let n: u32 = git(repo, &["rev-list", "--count", &format!("{before}..{after}")])
+                .ok()
+                .and_then(|s| s.trim().parse().ok())
+                .unwrap_or(0);
+            let how = if out.contains("Fast-forward") { "fast-forward" } else { "merge commit" };
+            Ok(format!("✓ Merged {branch} into {current} ({}, {how})", plural(n, "commit")))
+        }
+        Err(e) => {
+            if merge_in_progress(repo) {
+                let n = status(repo).map(|s| s.files.iter().filter(|f| f.conflict).count()).unwrap_or(0);
+                let m = format!("Merge has {} — resolve in VS Code?", plural(n as u32, "conflict"));
+                Err(e.with_kind("conflict", &m))
+            } else {
+                Err(e)
+            }
+        }
+    }
+}
+
+pub fn merge_abort(repo: &str) -> GResult<String> {
+    run(repo, &["merge", "--abort"], None)?;
+    Ok("↺ Merge aborted".into())
 }
 
 fn pick_remote(repo: &str) -> Option<String> {
@@ -654,5 +706,53 @@ mod tests {
         assert_eq!(e.kind, "needs_merge", "{e:?}");
         let e = push(&w).unwrap_err();
         assert_eq!(e.kind, "rejected", "{e:?}");
+    }
+
+    #[test]
+    fn merge_flows() {
+        let (_b, w) = setup("merge");
+        let wp = Path::new(&w);
+        // fast-forward
+        switch(&w, "feat", "new").unwrap();
+        std::fs::write(wp.join("f.txt"), "f\n").unwrap();
+        commit(&w, &["f.txt".into()], "feat work").unwrap();
+        switch(&w, "main", "local").unwrap();
+        let m = merge(&w, "feat").unwrap();
+        assert!(m.contains("Merged feat into main") && m.contains("fast-forward"), "{m}");
+        assert!(merge(&w, "feat").unwrap().contains("already contains"));
+
+        // true merge commit
+        switch(&w, "feat2", "new").unwrap();
+        std::fs::write(wp.join("g.txt"), "g\n").unwrap();
+        commit(&w, &["g.txt".into()], "feat2 work").unwrap();
+        switch(&w, "main", "local").unwrap();
+        std::fs::write(wp.join("h.txt"), "h\n").unwrap();
+        commit(&w, &["h.txt".into()], "main work").unwrap();
+        let m = merge(&w, "feat2").unwrap();
+        assert!(m.contains("merge commit"), "{m}");
+
+        // conflict -> abort
+        switch(&w, "clash", "new").unwrap();
+        std::fs::write(wp.join("b.txt"), "theirs\n").unwrap();
+        commit(&w, &["b.txt".into()], "theirs").unwrap();
+        switch(&w, "main", "local").unwrap();
+        std::fs::write(wp.join("b.txt"), "ours\n").unwrap();
+        commit(&w, &["b.txt".into()], "ours").unwrap();
+        let e = merge(&w, "clash").unwrap_err();
+        assert_eq!(e.kind, "conflict", "{e:?}");
+        let st = status(&w).unwrap();
+        assert!(st.merging && find(&st, "b.txt").conflict);
+        merge_abort(&w).unwrap();
+        let st = status(&w).unwrap();
+        assert!(!st.merging && st.files.is_empty(), "{:?}", st.files);
+
+        // conflict -> resolve -> commit concludes the merge
+        merge(&w, "clash").unwrap_err();
+        std::fs::write(wp.join("b.txt"), "resolved\n").unwrap();
+        let msg = commit(&w, &["b.txt".into()], "").unwrap();
+        assert!(msg.contains("Merge committed"), "{msg}");
+        let st = status(&w).unwrap();
+        assert!(!st.merging && st.files.is_empty());
+        assert!(log(&w).unwrap()[0].subject.starts_with("Merge branch 'clash'"));
     }
 }

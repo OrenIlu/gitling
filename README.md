@@ -14,6 +14,7 @@ Built with **Tauri 2** (Rust backend, vanilla TypeScript frontend). Git operatio
 - **Commit area:** **Enter** commits and **Ctrl+Enter** commits and pushes. Pull and Push show behind/ahead badges.
 - **Recent:** the last 8 commits. A blue `↑` marks unpushed commits. Click a commit to copy its short hash.
 - **Branch switcher:** search box, local branches, then remote-only branches (choosing one creates a tracking branch), plus *New branch from…*. It warns before switching when you have uncommitted changes.
+- **Merge:** hover a branch in the switcher and click **⤵ Merge** to merge it into the current branch (with an inline confirm). On conflicts, the status line shows `Merging · N conflicts · Open · Abort`. Resolve the conflicts in your editor, then **Commit merge**. The message is optional; leave it empty to keep git's default.
 - **Repo switcher:** saved repos. Add one with the folder picker or by dragging a folder onto the panel. Right-click a repo to remove it from the list.
 - **Background fetch** (off / 2 / 5 / 15 min). A file watcher refreshes status automatically.
 - **Settings:** launch at startup, hotkey, auto-fetch, pull mode (ff-only / merge / rebase), editor command, theme (follow Windows / light / dark).

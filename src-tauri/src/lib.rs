@@ -541,6 +541,26 @@ async fn git_switch(app: AppHandle, repo: String, name: String, kind: String) ->
 }
 
 #[tauri::command]
+async fn git_merge(app: AppHandle, repo: String, branch: String) -> Result<String, GitError> {
+    let guard = acquire(&app, &repo)?;
+    blocking(move || {
+        let _guard = guard;
+        git::merge(&repo, &branch)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn git_merge_abort(app: AppHandle, repo: String) -> Result<String, GitError> {
+    let guard = acquire(&app, &repo)?;
+    blocking(move || {
+        let _guard = guard;
+        git::merge_abort(&repo)
+    })
+    .await
+}
+
+#[tauri::command]
 async fn git_discard(app: AppHandle, repo: String, files: Vec<FileChange>) -> Result<(), GitError> {
     let guard = acquire(&app, &repo)?;
     blocking(move || {
@@ -694,6 +714,8 @@ pub fn run() {
             git_pull,
             git_fetch,
             git_switch,
+            git_merge,
+            git_merge_abort,
             git_discard,
         ])
         .run(tauri::generate_context!())

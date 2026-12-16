@@ -63,7 +63,7 @@ type Result = {
   action?: { label: string; run: () => void };
   expanded?: boolean;
 };
-type BusyOp = "commit" | "commit-push" | "push" | "pull" | "fetch" | "switch" | "discard";
+type BusyOp = "commit" | "commit-push" | "push" | "pull" | "fetch" | "switch" | "discard" | "merge";
 
 // ------------------------------------------------------------------ state
 
@@ -82,6 +82,7 @@ const S = {
   lastOpFailed: false,
   repoError: null as string | null,
   pendingSwitch: null as null | { name: string; kind: string },
+  pendingMerge: null as null | string,
   newBranchMode: false,
   branchSel: 0,
 };
@@ -166,6 +167,13 @@ function showError(e: unknown) {
     showResult({
       kind: "err",
       text: "Pull needs a merge — open in VS Code?",
+      detail: err.stderr,
+      action: { label: "Open", run: () => openRepoInEditor() },
+    });
+  } else if (err.kind === "conflict") {
+    showResult({
+      kind: "err",
+      text: err.message,
       detail: err.stderr,
       action: { label: "Open", run: () => openRepoInEditor() },
     });
@@ -264,7 +272,8 @@ function renderStatus() {
   }
   const fetched = `<span class="clickable" data-act="fetch" title="Fetch now">${S.busy === "fetch" ? "fetching…" : fetchedAgo(st.fetched_at)}</span>`;
   if (st.merging) {
-    el.innerHTML = `<span class="err">Merge or rebase in progress</span> · resolve in your editor`;
+    const c = st.files.filter((f) => f.conflict).length;
+    el.innerHTML = `<span class="err">Merging${c ? ` · ${plural(c, "conflict")}` : " · ready to commit"}</span> · <span class="clickable" data-act="open-editor">Open</span> · <span class="clickable" data-act="abort-merge">Abort</span>`;
   } else if (st.detached) {
     el.innerHTML = `Detached HEAD at ${esc((st.head_oid ?? "").slice(0, 7))}`;
   } else if (!st.upstream) {
@@ -280,7 +289,10 @@ function renderStatus() {
 }
 
 $("status-line").addEventListener("click", (e) => {
-  if ((e.target as HTMLElement).closest('[data-act="fetch"]')) manualFetch();
+  const act = (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
+  if (act === "fetch") manualFetch();
+  else if (act === "open-editor") openRepoInEditor();
+  else if (act === "abort-merge") runOp("merge", () => invoke<string>("git_merge_abort", { repo: repo() }));
 });
 
 function confirmHtml(label: string, key: string) {
@@ -399,9 +411,14 @@ function renderButtons() {
   const n = checkedFiles().length;
   const commitBtn = $<HTMLButtonElement>("commit-btn");
   const committing = S.busy === "commit" || S.busy === "commit-push";
-  commitBtn.innerHTML = committing ? `${spinner} Commit${n ? " " + n : ""}` : `Commit${n ? " " + n : ""}`;
-  commitBtn.disabled = !has || !!S.busy || n === 0 || msgEl.value.trim() === "";
-  commitBtn.title = n === 0 ? "Nothing selected" : msgEl.value.trim() === "" ? "Type a commit message" : "Commit (Enter)";
+  const merging = !!S.status?.merging;
+  const label = merging ? "Commit merge" : `Commit${n ? " " + n : ""}`;
+  commitBtn.innerHTML = committing ? `${spinner} ${label}` : label;
+  commitBtn.disabled = !has || !!S.busy || (merging ? false : n === 0 || msgEl.value.trim() === "");
+  commitBtn.title = merging
+    ? "Conclude the merge (message optional)"
+    : n === 0 ? "Nothing selected" : msgEl.value.trim() === "" ? "Type a commit message" : "Commit (Enter)";
+  msgEl.placeholder = merging ? "Merge message (optional)" : "Commit message";
 
   const st = S.status;
   const pullBtn = $<HTMLButtonElement>("pull-btn");
@@ -582,7 +599,8 @@ async function runOp(op: BusyOp, fn: () => Promise<string | void>) {
 async function doCommit(push: boolean) {
   const message = msgEl.value.trim();
   const files = checkedFiles();
-  if (!message || files.length === 0 || S.busy) return;
+  const merging = !!S.status?.merging;
+  if (S.busy || (!merging && (!message || files.length === 0))) return;
   const paths: string[] = [];
   for (const f of files) {
     paths.push(f.path);
@@ -653,6 +671,7 @@ function closeDropdown() {
   if (!S.dropdown) return;
   S.dropdown = null;
   S.pendingSwitch = null;
+  S.pendingMerge = null;
   S.newBranchMode = false;
   dd.hidden = true;
   dd.innerHTML = "";
@@ -667,6 +686,7 @@ async function openBranchDropdown() {
   if (!repo() || !S.status) return;
   S.dropdown = "branch";
   S.pendingSwitch = null;
+  S.pendingMerge = null;
   S.newBranchMode = false;
   S.branchSel = 0;
   dd.innerHTML = `<div class="dd-search">${SEARCH_SVG}<input id="branch-search" placeholder="Find branch…" spellcheck="false" /></div>
@@ -736,6 +756,21 @@ function renderBranchList() {
     reportHeight();
     return;
   }
+  if (S.pendingMerge) {
+    const cur = S.status?.branch ?? "HEAD";
+    const n = S.status?.files.length ?? 0;
+    list.innerHTML = `<div class="dd-warn">
+      <div class="t merge-t">Merge into ${esc(cur)}?</div>
+      <div class="d">Merge <b>${esc(S.pendingMerge)}</b> into <b>${esc(cur)}</b>.${
+        n ? ` You have ${plural(n, "uncommitted change")}; git will refuse if they overlap.` : ""
+      } Conflicts can be resolved in your editor or aborted.</div>
+      <div class="btns">
+        <button class="btn primary sm" data-act="do-merge">Merge</button>
+        <button class="btn sm" data-act="cancel-merge">Cancel</button>
+      </div></div>`;
+    reportHeight();
+    return;
+  }
   if (!S.branches) return;
   const items = branchItems();
   if (items.length === 0) {
@@ -746,7 +781,11 @@ function renderBranchList() {
         (it, i) => `<button class="dd-item ${it.current ? "active" : ""} ${it.kind === "remote" ? "dim" : ""} ${
           i === S.branchSel ? "sel" : ""
         }" data-branch="${esc(it.name)}" data-kind="${it.kind}" title="${it.kind === "remote" ? "Create a local tracking branch" : esc(it.name)}">
-          <span class="ck">${it.current ? "✓" : ""}</span><span class="nm">${esc(it.label)}</span></button>`
+          <span class="ck">${it.current ? "✓" : ""}</span><span class="nm">${esc(it.label)}</span>${
+            it.current || !S.status?.branch
+              ? ""
+              : `<span class="merge-btn" data-act="merge" title="Merge ${esc(it.name)} into ${esc(S.status.branch)}">⤵ Merge</span>`
+          }</button>`
       )
       .join("");
     list.querySelector(".sel")?.scrollIntoView({ block: "nearest" });
@@ -841,6 +880,26 @@ dd.addEventListener("click", (e) => {
     const { name, kind } = S.pendingSwitch;
     closeDropdown();
     runOp("switch", () => invoke<string>("git_switch", { repo: repo(), name, kind }));
+    return;
+  }
+  if (act === "merge") {
+    const b = t.closest<HTMLElement>("[data-branch]");
+    if (b) {
+      S.pendingMerge = b.dataset.branch!;
+      S.pendingSwitch = null;
+      renderBranchList();
+    }
+    return;
+  }
+  if (act === "do-merge" && S.pendingMerge) {
+    const branch = S.pendingMerge;
+    closeDropdown();
+    runOp("merge", () => invoke<string>("git_merge", { repo: repo(), branch }));
+    return;
+  }
+  if (act === "cancel-merge") {
+    S.pendingMerge = null;
+    renderBranchList();
     return;
   }
   if (act === "cancel-switch") {
