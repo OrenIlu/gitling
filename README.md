@@ -46,7 +46,7 @@ npm run tauri build
 
 The MSI and NSIS installers are written to `src-tauri/target/release/bundle/`.
 
-To regenerate the app icon: `powershell -File scripts/make-icon.ps1`, then `npx tauri icon app-icon.png`.
+To regenerate the app icons from the pixel-art pot: `powershell -File scripts/make-icons.ps1`. It writes every size straight into `src-tauri/icons` with crisp pixel scaling. Don't use `npx tauri icon`, which blurs pixel art.
 
 ## Project layout
 
