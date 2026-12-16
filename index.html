@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Git Widget</title>
+    <title>Gitling</title>
     <link rel="stylesheet" href="/src/styles.css" />
   </head>
   <body>
@@ -32,6 +32,11 @@
           <button id="settings-btn" class="icon-btn" title="Settings">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
           </button>
+        </div>
+
+        <div id="garden" hidden>
+          <canvas id="garden-cv"></canvas>
+          <span id="garden-label"></span>
         </div>
 
         <div id="status-line"></div>
@@ -99,10 +104,14 @@
               <option value="dark">Dark</option>
             </select>
           </label>
+          <label class="set-row">
+            <span>Cozy garden <span class="dim">· tree, park and weather</span></span>
+            <input type="checkbox" id="set-cozy" class="switch" />
+          </label>
           <div id="set-note" class="set-note"></div>
           <div class="set-foot">
             <span id="config-path" class="dim"></span>
-            <button id="quit-btn" class="link danger">Quit Git Widget</button>
+            <button id="quit-btn" class="link danger">Quit Gitling</button>
           </div>
         </div>
       </div>

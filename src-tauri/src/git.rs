@@ -570,6 +570,75 @@ pub fn discard(repo: &str, files: &[FileChange]) -> GResult<()> {
     Ok(())
 }
 
+// ---------------------------------------------------------------- garden
+
+/// What the cozy garden (tree + park) is drawn from. All counts are cheap
+/// summaries of the repo's own history; nothing leaves the machine.
+#[derive(Debug, Clone, Serialize, Default)]
+pub struct GardenStats {
+    /// Commits reachable from HEAD.
+    pub commits: u32,
+    /// Local branches.
+    pub branches: u32,
+    pub tags: u32,
+    /// Distinct author emails in the whole history.
+    pub authors: u32,
+    /// Distinct author emails with a commit in the last 7 days.
+    pub authors_week: u32,
+    /// Unix times of the user's own commits in the last 60 days (for the streak).
+    pub my_recent: Vec<i64>,
+    /// The upstream already has a commit of the user's made since `today_start`.
+    pub pushed_today: bool,
+    /// A tag was created since `today_start`.
+    pub tagged_today: bool,
+}
+
+/// `today_start` is local midnight as a unix time, supplied by the UI.
+pub fn garden(repo: &str, today_start: i64) -> GResult<GardenStats> {
+    let mut g = GardenStats::default();
+    let me = git(repo, &["config", "user.email"]).unwrap_or_default().trim().to_lowercase();
+    let has_head = git(repo, &["rev-parse", "-q", "--verify", "HEAD"]).is_ok();
+    if has_head {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        let out = git(repo, &["log", "HEAD", "--no-color", "--format=%ae%x09%at"])?;
+        let mut all = HashSet::new();
+        let mut week = HashSet::new();
+        for line in out.lines() {
+            let Some((email, at)) = line.split_once('\t') else { continue };
+            let email = email.trim().to_lowercase();
+            let at: i64 = at.trim().parse().unwrap_or(0);
+            g.commits += 1;
+            if now - at <= 7 * 86_400 {
+                week.insert(email.clone());
+            }
+            if now - at <= 60 * 86_400 && (me.is_empty() || email == me) {
+                g.my_recent.push(at);
+            }
+            all.insert(email);
+        }
+        g.authors = all.len() as u32;
+        g.authors_week = week.len() as u32;
+        if !me.is_empty() && git(repo, &["rev-parse", "-q", "--verify", "@{u}"]).is_ok() {
+            // (Filtering here rather than with --since: git parses small "@<unix>" dates loosely.)
+            let author = format!("--author={me}");
+            let out = git(repo, &["log", "@{u}", "-n", "50", "-i", &author, "--format=%ct"]).unwrap_or_default();
+            g.pushed_today = out.lines().any(|t| t.trim().parse::<i64>().map(|ts| ts >= today_start).unwrap_or(false));
+        }
+    }
+    g.branches = git(repo, &["for-each-ref", "--format=x", "refs/heads"]).map(|o| o.lines().count() as u32).unwrap_or(0);
+    let tags = git(repo, &["for-each-ref", "--format=%(creatordate:unix)", "refs/tags"]).unwrap_or_default();
+    for t in tags.lines() {
+        g.tags += 1;
+        if t.trim().parse::<i64>().map(|ts| ts >= today_start).unwrap_or(false) {
+            g.tagged_today = true;
+        }
+    }
+    Ok(g)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -581,7 +650,7 @@ mod tests {
 
     /// Creates <tmp>/remote.git and a clone <tmp>/work with one pushed commit.
     fn setup(name: &str) -> (PathBuf, String) {
-        let base = std::env::temp_dir().join(format!("gitwidget-test-{name}-{}", std::process::id()));
+        let base = std::env::temp_dir().join(format!("gitling-test-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         sh(&base, &["init", "-q", "--bare", "-b", "main", "remote.git"]);
@@ -603,6 +672,29 @@ mod tests {
 
     fn find<'a>(st: &'a Status, p: &str) -> &'a FileChange {
         st.files.iter().find(|f| f.path == p).unwrap_or_else(|| panic!("{p} not in {:?}", st.files))
+    }
+
+    #[test]
+    fn garden_stats() {
+        let (_b, w) = setup("garden");
+        let wp = Path::new(&w);
+        let g = garden(&w, 0).unwrap();
+        assert_eq!((g.commits, g.branches, g.tags, g.authors, g.authors_week), (1, 1, 0, 1, 1));
+        assert_eq!(g.my_recent.len(), 1);
+        assert!(g.pushed_today, "init commit is on origin/main");
+        assert!(!g.tagged_today);
+        std::fs::write(wp.join("c.txt"), "c\n").unwrap();
+        sh(wp, &["add", "-A"]);
+        sh(wp, &["-c", "user.email=friend@example.com", "commit", "-qm", "friend"]);
+        sh(wp, &["tag", "-a", "v1", "-m", "v1"]);
+        sh(wp, &["branch", "feature"]);
+        let g = garden(&w, 0).unwrap();
+        assert_eq!((g.commits, g.branches, g.tags, g.authors, g.authors_week), (2, 2, 1, 2, 2));
+        assert_eq!(g.my_recent.len(), 1, "only the user's own commits count for the streak");
+        assert!(g.tagged_today);
+        // A far-future "today" means nothing happened today.
+        let g = garden(&w, 4_000_000_000).unwrap();
+        assert!(!g.pushed_today && !g.tagged_today);
     }
 
     #[test]

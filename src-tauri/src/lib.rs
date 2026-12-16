@@ -23,8 +23,8 @@ use config::{Config, Settings};
 use git::{FileChange, GitError};
 
 const WIDTH: f64 = 340.0;
-const MAX_FLYOUT_H: f64 = 600.0;
-const MAX_PINNED_H: f64 = 720.0;
+const MAX_FLYOUT_H: f64 = 780.0; // room for the cozy garden banner
+const MAX_PINNED_H: f64 = 880.0;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 #[derive(Default)]
@@ -113,9 +113,10 @@ fn apply_layout(app: &AppHandle, win: &WebviewWindow) {
     };
     let sf = mon.scale_factor();
     let w = (WIDTH * sf).round() as i32;
-    let hp = (h * sf).round() as i32;
     let wa = mon.work_area();
     let margin = (12.0 * sf).round() as i32;
+    // Never taller than the work area (the page scrolls instead).
+    let hp = ((h * sf).round() as i32).min(wa.size.height as i32 - 2 * margin);
     let left = wa.position.x;
     let top = wa.position.y;
     let right = left + wa.size.width as i32;
@@ -231,11 +232,28 @@ fn apply_autostart(app: &AppHandle, on: bool) {
     }
     let al = app.autolaunch();
     let _ = if on { al.enable() } else { al.disable() };
+    remove_legacy_autostart();
+}
+
+/// The app used to be called "Git Widget": drop its old startup entry so it
+/// doesn't launch a stale copy next to Gitling.
+fn remove_legacy_autostart() {
+    use winreg::{enums::HKEY_CURRENT_USER, enums::KEY_ALL_ACCESS, RegKey};
+    let hk = RegKey::predef(HKEY_CURRENT_USER);
+    for path in [
+        r"Software\Microsoft\Windows\CurrentVersion\Run",
+        r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",
+    ] {
+        if let Ok(k) = hk.open_subkey_with_flags(path, KEY_ALL_ACCESS) {
+            let _ = k.delete_value("Git Widget");
+        }
+    }
 }
 
 fn set_tray(app: &AppHandle, state: &str, tooltip: &str) {
     let light = icon::taskbar_is_light();
-    let key = format!("{state}|{light}|{tooltip}");
+    let cozy = st(app).cfg.lock().unwrap().settings.cozy;
+    let key = format!("{state}|{light}|{cozy}|{tooltip}");
     {
         let s = st(app);
         let mut k = s.tray_key.lock().unwrap();
@@ -245,7 +263,8 @@ fn set_tray(app: &AppHandle, state: &str, tooltip: &str) {
         *k = key;
     }
     if let Some(tray) = app.tray_by_id("main") {
-        let _ = tray.set_icon(Some(Image::new_owned(icon::render(state, light), icon::SIZE, icon::SIZE)));
+        let rgba = if cozy { icon::render_pot(state) } else { icon::render(state, light) };
+        let _ = tray.set_icon(Some(Image::new_owned(rgba, icon::SIZE, icon::SIZE)));
         let _ = tray.set_tooltip(Some(tooltip));
     }
 }
@@ -260,6 +279,12 @@ fn get_config(state: tauri::State<'_, AppState>) -> Config {
 #[tauri::command]
 fn config_path() -> String {
     config::dir().join("config.json").to_string_lossy().into_owned()
+}
+
+#[tauri::command]
+fn set_groups(app: AppHandle, groups: Vec<config::RepoGroup>) {
+    st(&app).cfg.lock().unwrap().groups = groups;
+    save_now(&app);
 }
 
 #[tauri::command]
@@ -283,6 +308,10 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     save_now(&app);
     if old.launch_at_startup != settings.launch_at_startup {
         apply_autostart(&app, settings.launch_at_startup);
+    }
+    if old.cozy != settings.cozy {
+        // Redraw the tray icon in the other style on the next update.
+        st(&app).tray_key.lock().unwrap().clear();
     }
     if old.hotkey != settings.hotkey {
         register_hotkey(&app, &settings.hotkey)?;
@@ -476,6 +505,11 @@ async fn git_branches(repo: String) -> Result<git::Branches, GitError> {
 }
 
 #[tauri::command]
+async fn git_garden(repo: String, today_start: i64) -> Result<git::GardenStats, GitError> {
+    blocking(move || git::garden(&repo, today_start)).await
+}
+
+#[tauri::command]
 async fn check_repo(path: String) -> Result<String, GitError> {
     blocking(move || git::check_repo(&path)).await
 }
@@ -584,7 +618,7 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let light = icon::taskbar_is_light();
     TrayIconBuilder::with_id("main")
         .icon(Image::new_owned(icon::render("clean", light), icon::SIZE, icon::SIZE))
-        .tooltip("Git Widget")
+        .tooltip("Gitling")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_tray_icon_event(|tray, event| {
@@ -693,6 +727,7 @@ pub fn run() {
             get_config,
             config_path,
             set_repos,
+            set_groups,
             save_settings,
             set_mode,
             set_content_height,
@@ -708,6 +743,7 @@ pub fn run() {
             git_status,
             git_log,
             git_branches,
+            git_garden,
             check_repo,
             git_commit,
             git_push,
@@ -719,5 +755,5 @@ pub fn run() {
             git_discard,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Git Widget");
+        .expect("error while running Gitling");
 }

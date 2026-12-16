@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Git Widget",
+  "productName": "Gitling",
   "version": "0.1.0",
-  "identifier": "com.orenilu.gitwidget",
+  "identifier": "com.orenilu.gitling",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:1420",
@@ -14,7 +14,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "Git Widget",
+        "title": "Gitling",
         "width": 340,
         "height": 480,
         "decorations": false,

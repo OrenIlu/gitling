@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { GardenView, seasonFor, skyTimeFor, streakFrom, weatherIcon, type Weather } from "./garden";
 
 // ------------------------------------------------------------------ types
 
@@ -12,9 +13,11 @@ type Settings = {
   pull_mode: string;
   editor: string;
   theme: string;
+  cozy: boolean;
 };
 type Config = {
   repos: string[];
+  groups: RepoGroup[];
   current_repo: string | null;
   mode: "flyout" | "pinned";
   pinned_pos: [number, number] | null;
@@ -55,7 +58,18 @@ type Branches = {
   local: { name: string; current: boolean; upstream: string | null }[];
   remote: { name: string; short: string }[];
 };
+type RepoGroup = { name: string; repos: string[]; collapsed: boolean };
 type GitError = { message: string; stderr: string; kind: string };
+type GardenStats = {
+  commits: number;
+  branches: number;
+  tags: number;
+  authors: number;
+  authors_week: number;
+  my_recent: number[];
+  pushed_today: boolean;
+  tagged_today: boolean;
+};
 type Result = {
   kind: "ok" | "err" | "info";
   text: string;
@@ -85,6 +99,10 @@ const S = {
   pendingMerge: null as null | string,
   newBranchMode: false,
   branchSel: 0,
+  garden: null as GardenStats | null,
+  gardenRepo: null as string | null,
+  gardenHead: "",
+  gardenAt: 0,
 };
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -222,6 +240,7 @@ $("result-line").addEventListener("click", (e) => {
 
 function render() {
   renderHeader();
+  renderGarden();
   renderStatus();
   renderResult();
   renderChanges();
@@ -235,7 +254,8 @@ function renderHeader() {
   const repoPill = $("repo-pill");
   const branchPill = $("branch-pill");
   repoPill.querySelector(".label")!.textContent = r ? baseName(r) : "Add repository";
-  repoPill.title = r ?? "";
+  const grp = r ? groupOf(r) : null;
+  repoPill.title = r ? (grp ? `${grp.name} · ${r}` : r) : "";
   repoPill.classList.toggle("open", S.dropdown === "repo");
   const st = S.status;
   const bname = st ? (st.detached ? (st.head_oid ?? "").slice(0, 7) || "detached" : st.branch ?? "—") : "—";
@@ -279,14 +299,99 @@ function renderStatus() {
   } else if (!st.upstream) {
     el.innerHTML = `No upstream · Push will publish branch`;
   } else if (st.ahead === 0 && st.behind === 0) {
-    el.innerHTML = `✓ In sync with ${esc(st.upstream)} · ${fetched}`;
+    el.innerHTML = `${S.cfg.settings.cozy ? "" : "✓ "}In sync with ${esc(st.upstream)} · ${fetched}`;
   } else {
     const parts: string[] = [];
     if (st.ahead) parts.push(`<span class="ahead">↑${st.ahead}</span>`);
     if (st.behind) parts.push(`<span class="behind">↓${st.behind}</span>`);
     el.innerHTML = `${parts.join("")} · ${fetched}`;
   }
+  if (S.cfg.settings.cozy) el.insertAdjacentHTML("afterbegin", `<img class="wx" src="${weatherIcon(weatherKind(st))}" alt="" />`);
 }
+
+function weatherKind(st: Status): Weather {
+  if (S.lastOpFailed || st.merging || st.files.some((f) => f.conflict)) return "storm";
+  if (st.behind) return "rain";
+  if (st.files.length) return "cloud";
+  return skyTimeFor(new Date()) === "night" ? "moon" : "sun";
+}
+
+// ------------------------------------------------------------------ cozy garden
+
+const gardenView = new GardenView($<HTMLCanvasElement>("garden-cv"));
+let gardenLoading = false;
+
+async function loadGarden() {
+  const r = repo();
+  const st = S.status;
+  if (!r || !st || !S.cfg.settings.cozy || gardenLoading) return;
+  const head = st.head_oid ?? "";
+  if (S.gardenRepo === r && S.gardenHead === head && Date.now() - S.gardenAt < 120_000) return;
+  gardenLoading = true;
+  try {
+    const midnight = new Date();
+    midnight.setHours(0, 0, 0, 0);
+    const g = await invoke<GardenStats>("git_garden", { repo: r, todayStart: Math.floor(midnight.getTime() / 1000) });
+    if (r !== repo()) return;
+    Object.assign(S, { garden: g, gardenRepo: r, gardenHead: head, gardenAt: Date.now() });
+    renderGarden();
+  } catch {
+    /* the banner keeps its last state */
+  } finally {
+    gardenLoading = false;
+  }
+}
+
+function renderGarden() {
+  const el = $("garden");
+  const r = repo();
+  const st = S.status;
+  const g = S.garden;
+  if (!S.cfg.settings.cozy || !r || !st || !g || S.gardenRepo !== r) {
+    if (!el.hidden) {
+      el.hidden = true;
+      gardenView.stop();
+      reportHeight();
+    }
+    return;
+  }
+  el.hidden = false;
+  const now = new Date();
+  const season = seasonFor(now);
+  const wet = st.behind > 0 || st.merging || st.files.some((f) => f.conflict);
+  const streak = streakFrom(g.my_recent, now);
+  gardenView.set(
+    {
+      seed: baseName(r),
+      commits: g.commits,
+      branches: g.branches,
+      tags: g.tags,
+      contributors: g.authors,
+      people: g.authors_week,
+      streak,
+      season,
+      time: skyTimeFor(now),
+      weather: wet ? "rain" : season === "winter" ? "snow" : "clear",
+      bloom: g.pushed_today,
+      release: g.tagged_today,
+    },
+    el.clientWidth || 316,
+    4
+  );
+  if (!document.hidden) gardenView.start();
+  $("garden-label").textContent = `${g.commits.toLocaleString()} ${g.commits === 1 ? "leaf" : "leaves"}`;
+  const bits = [baseName(r), plural(g.commits, "commit"), `${plural(g.authors_week, "visitor")} this week`];
+  if (streak) bits.push(`${streak}-day streak`);
+  if (g.pushed_today) bits.push("pushed today");
+  if (g.tagged_today) bits.push("tagged today");
+  el.title = bits.join(" · ");
+  reportHeight();
+}
+
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) gardenView.stop();
+  else if (!$("garden").hidden) gardenView.start();
+});
 
 $("status-line").addEventListener("click", (e) => {
   const act = (e.target as HTMLElement).closest<HTMLElement>("[data-act]")?.dataset.act;
@@ -547,6 +652,7 @@ async function refresh() {
   if (S.confirm === "*" && paths.size === 0) S.confirm = null;
   render();
   updateTray();
+  loadGarden();
 }
 
 let lastTrayKey = "";
@@ -554,7 +660,7 @@ function updateTray() {
   const st = S.status;
   const r = repo();
   let state = "clean";
-  let tooltip = "Git Widget — no repository";
+  let tooltip = "Gitling — no repository";
   if (r && st) {
     const conflicts = st.files.some((f) => f.conflict) || st.merging;
     if (S.lastOpFailed || conflicts) state = "error";
@@ -590,6 +696,7 @@ async function runOp(op: BusyOp, fn: () => Promise<string | void>) {
     showError(e);
   } finally {
     S.busy = null;
+    S.gardenAt = 0; // commits, pushes and tags change the garden
     await refresh();
   }
 }
@@ -838,13 +945,21 @@ function chooseBranch(name: string, kind: string) {
 function openRepoDropdown() {
   S.dropdown = "repo";
   const cur = repo();
-  const items = S.cfg.repos
-    .map(
-      (r) => `<button class="dd-item two ${r === cur ? "active" : ""}" data-repo="${esc(r)}" title="Right-click to remove from list">
+  const row = (r: string, inGroup: boolean) =>
+    `<button class="dd-item two ${r === cur ? "active" : ""} ${inGroup ? "in-group" : ""}" data-repo="${esc(r)}" title="Right-click to move to a group or remove">
         <span class="ck">${r === cur ? "✓" : ""}</span>
-        <span class="stack"><span class="nm">${esc(baseName(r))}</span><span class="sub">${esc(r)}</span></span></button>`
-    )
-    .join("");
+        <span class="stack"><span class="nm">${esc(baseName(r))}</span><span class="sub">${esc(r)}</span></span></button>`;
+  const grouped = new Set(S.cfg.groups.flatMap((g) => g.repos));
+  let items = S.cfg.repos.filter((r) => !grouped.has(r)).map((r) => row(r, false)).join("");
+  S.cfg.groups.forEach((g, gi) => {
+    const holdsCur = !!cur && g.repos.includes(cur);
+    items += `<button class="dd-group ${holdsCur && g.collapsed ? "holds" : ""}" data-group="${gi}" title="Click to ${g.collapsed ? "expand" : "collapse"} · right-click for options">
+        <span class="caret">${g.collapsed ? "▸" : "▾"}</span><span class="nm">${esc(g.name)}</span><span class="cnt">${g.repos.length}</span></button>`;
+    // A collapsed group still shows the repo you're in.
+    const shown = g.collapsed ? g.repos.filter((r) => r === cur) : g.repos;
+    items += shown.map((r) => row(r, true)).join("");
+    if (!g.collapsed && !g.repos.length) items += `<div class="dd-empty in-group">Empty · right-click a repo to move it here</div>`;
+  });
   dd.innerHTML = `<div class="dd-list">${items || `<div class="dd-empty">No repositories yet</div>`}</div>
     <div class="dd-sep"></div>
     <button class="dd-item accent" data-act="add-repo">+ Add repository…</button>`;
@@ -854,13 +969,78 @@ function openRepoDropdown() {
   reportHeight();
 }
 
+// ----- repo groups
+
+function groupOf(r: string) {
+  return S.cfg.groups.find((g) => g.repos.includes(r)) ?? null;
+}
+
+function persistGroups() {
+  invoke("set_groups", { groups: S.cfg.groups });
+  if (S.dropdown === "repo") openRepoDropdown();
+  else renderHeader();
+}
+
+function moveToGroup(r: string, gi: number | null) {
+  for (const g of S.cfg.groups) g.repos = g.repos.filter((x) => x !== r);
+  if (gi !== null && S.cfg.groups[gi]) S.cfg.groups[gi].repos.push(r);
+  persistGroups();
+}
+
+let ctxRepo: string | null = null;
+let ctxGroup = -1;
+
+function repoCtxHtml(r: string) {
+  const g = groupOf(r);
+  const moves = S.cfg.groups
+    .map((x, gi) => `<button data-move-to="${gi}" ${x === g ? "disabled" : ""}>${x === g ? "✓ " : ""}${esc(x.name)}</button>`)
+    .join("");
+  return `<div class="ctx-label">Move to group</div>${moves}
+    <button data-ctx="new-group">+ New group…</button>
+    ${g ? `<button data-move-to="-1">No group</button>` : ""}
+    <div class="ctx-sep"></div>
+    <button data-ctx="remove">Remove from list</button>`;
+}
+
+function groupCtxHtml(gi: number) {
+  const last = S.cfg.groups.length - 1;
+  return `<button data-ctx="rename">Rename…</button>
+    ${gi > 0 ? `<button data-ctx="up">Move up</button>` : ""}
+    ${gi < last ? `<button data-ctx="down">Move down</button>` : ""}
+    <div class="ctx-sep"></div>
+    <button data-ctx="delete-group" title="Its repos stay in the list, ungrouped">Delete group</button>`;
+}
+
+/** Turns the open context menu into a one-line name input. */
+function ctxNameInput(initial: string, onDone: (name: string) => void) {
+  ctx.innerHTML = `<input class="dd-input ctx-input" placeholder="Group name" spellcheck="false" maxlength="40" />`;
+  const input = ctx.querySelector<HTMLInputElement>("input")!;
+  input.value = initial;
+  input.focus();
+  input.select();
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      const name = input.value.trim();
+      hideCtx();
+      if (name) onDone(name);
+    } else if (e.key === "Escape") {
+      e.stopPropagation();
+      hideCtx();
+    }
+  });
+  reportHeight();
+}
+
 function showCtx(x: number, y: number, html: string) {
   const pr = panel.getBoundingClientRect();
   ctx.innerHTML = html;
   ctx.hidden = false;
   const w = ctx.offsetWidth;
   ctx.style.left = Math.min(x - pr.left, pr.width - w - 6) + "px";
-  ctx.style.top = y - pr.top + "px";
+  // Open upward when it would run past the bottom of the panel.
+  const top = y - pr.top;
+  ctx.style.top = (top + ctx.offsetHeight > pr.height - 6 ? Math.max(6, top - ctx.offsetHeight) : top) + "px";
   reportHeight();
 }
 function hideCtx() {
@@ -912,6 +1092,15 @@ dd.addEventListener("click", (e) => {
     pickRepo();
     return;
   }
+  const gh = t.closest<HTMLElement>("[data-group]");
+  if (gh) {
+    const g = S.cfg.groups[+gh.dataset.group!];
+    if (g) {
+      g.collapsed = !g.collapsed;
+      persistGroups();
+    }
+    return;
+  }
   const b = t.closest<HTMLElement>("[data-branch]");
   if (b) return chooseBranch(b.dataset.branch!, b.dataset.kind!);
   const r = t.closest<HTMLElement>("[data-repo]");
@@ -922,18 +1111,64 @@ dd.addEventListener("click", (e) => {
 });
 
 dd.addEventListener("contextmenu", (e) => {
-  const r = (e.target as HTMLElement).closest<HTMLElement>("[data-repo]");
-  if (!r) return;
+  const t = e.target as HTMLElement;
+  const r = t.closest<HTMLElement>("[data-repo]");
+  const g = t.closest<HTMLElement>("[data-group]");
+  if (!r && !g) return;
   e.preventDefault();
-  showCtx(e.clientX, e.clientY, `<button data-remove="${esc(r.dataset.repo!)}">Remove from list</button>`);
+  ctxRepo = r ? r.dataset.repo! : null;
+  ctxGroup = g ? +g.dataset.group! : -1;
+  showCtx(e.clientX, e.clientY, ctxRepo ? repoCtxHtml(ctxRepo) : groupCtxHtml(ctxGroup));
 });
 
 ctx.addEventListener("click", (e) => {
-  const b = (e.target as HTMLElement).closest<HTMLElement>("[data-remove]");
-  if (!b) return;
-  const path = b.dataset.remove!;
-  hideCtx();
-  removeRepo(path);
+  const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
+  if (!b || b.disabled) return;
+  const r = ctxRepo;
+  const gi = ctxGroup;
+  const groups = S.cfg.groups;
+  if (b.dataset.moveTo !== undefined && r) {
+    const to = +b.dataset.moveTo;
+    hideCtx();
+    return moveToGroup(r, to < 0 ? null : to);
+  }
+  switch (b.dataset.ctx) {
+    case "remove":
+      hideCtx();
+      if (r) removeRepo(r);
+      return;
+    case "new-group":
+      return ctxNameInput("", (name) => {
+        const at = groups.findIndex((g) => g.name.toLowerCase() === name.toLowerCase());
+        if (at < 0) groups.push({ name, repos: [], collapsed: false });
+        if (r) moveToGroup(r, at < 0 ? groups.length - 1 : at);
+      });
+    case "rename":
+      return ctxNameInput(groups[gi]?.name ?? "", (name) => {
+        if (!groups[gi]) return;
+        groups[gi].name = name;
+        persistGroups();
+      });
+    case "up":
+    case "down": {
+      const j = b.dataset.ctx === "up" ? gi - 1 : gi + 1;
+      hideCtx();
+      if (groups[gi] && groups[j]) {
+        [groups[gi], groups[j]] = [groups[j], groups[gi]];
+        persistGroups();
+      }
+      return;
+    }
+    case "delete-group":
+      hideCtx();
+      if (groups[gi]) {
+        const name = groups[gi].name;
+        groups.splice(gi, 1);
+        persistGroups();
+        showResult({ kind: "info", text: `Deleted the group ${name} (its repos stay in the list)` });
+      }
+      return;
+  }
 });
 
 $("repo-pill").addEventListener("click", () => (S.dropdown === "repo" ? closeDropdown() : (closeDropdown(), openRepoDropdown())));
@@ -982,6 +1217,10 @@ async function addRepo(path: string) {
 
 function removeRepo(path: string) {
   S.cfg.repos = S.cfg.repos.filter((r) => r !== path);
+  if (groupOf(path)) {
+    for (const g of S.cfg.groups) g.repos = g.repos.filter((r) => r !== path);
+    invoke("set_groups", { groups: S.cfg.groups });
+  }
   if (S.cfg.current_repo === path) {
     closeDropdown();
     switchRepo(S.cfg.repos[0] ?? null);
@@ -1037,6 +1276,7 @@ function showSettings() {
   $<HTMLSelectElement>("set-pull").value = s.pull_mode;
   $<HTMLInputElement>("set-editor").value = s.editor;
   $<HTMLSelectElement>("set-theme").value = s.theme;
+  $<HTMLInputElement>("set-cozy").checked = s.cozy;
   $("set-note").textContent = "";
   $("main-view").hidden = true;
   $("settings-view").hidden = false;
@@ -1058,6 +1298,12 @@ async function saveSettings(patch: Partial<Settings>) {
     $("set-note").textContent = `Could not register hotkey: ${asErr(e).message}`;
   }
   if ("theme" in patch) applyTheme();
+  if ("cozy" in patch) {
+    S.gardenAt = 0;
+    lastTrayKey = "";
+    updateTray();
+    loadGarden();
+  }
   renderButtons();
 }
 
@@ -1077,6 +1323,9 @@ $<HTMLSelectElement>("set-theme").addEventListener("change", (e) =>
 );
 $<HTMLInputElement>("set-editor").addEventListener("change", (e) =>
   saveSettings({ editor: (e.target as HTMLInputElement).value.trim() || "code" })
+);
+$<HTMLInputElement>("set-cozy").addEventListener("change", (e) =>
+  saveSettings({ cozy: (e.target as HTMLInputElement).checked })
 );
 $("quit-btn").addEventListener("click", () => invoke("quit_app"));
 
@@ -1183,6 +1432,8 @@ setInterval(() => {
   if (S.view === "main") {
     renderStatus();
     renderRecent();
+    renderGarden(); // sky time and season follow the clock
+    loadGarden();
   }
 }, 30_000);
 
@@ -1190,6 +1441,8 @@ setInterval(() => {
 
 async function boot() {
   S.cfg = await invoke<Config>("get_config");
+  // Drop group entries for repos that left the list.
+  for (const g of S.cfg.groups) g.repos = g.repos.filter((r) => S.cfg.repos.includes(r));
   if (S.cfg.current_repo && !S.cfg.repos.includes(S.cfg.current_repo)) S.cfg.current_repo = S.cfg.repos[0] ?? null;
   if (!S.cfg.current_repo && S.cfg.repos.length) S.cfg.current_repo = S.cfg.repos[0];
   $("config-path").textContent = await invoke<string>("config_path");

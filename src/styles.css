@@ -172,6 +172,29 @@ button { font: inherit; color: inherit; cursor: default; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* ---------- cozy garden banner */
+#garden {
+  position: relative;
+  margin: 0 12px 10px;
+  border-radius: 8px;
+  overflow: hidden;
+  line-height: 0;
+  display: flex;
+  justify-content: center;
+  box-shadow: inset 0 0 0 1px var(--border);
+}
+#garden canvas { display: block; image-rendering: pixelated; }
+#garden-label {
+  position: absolute;
+  right: 8px;
+  top: 7px;
+  font: 600 11px/1.2 var(--font);
+  color: #fff;
+  text-shadow: 0 1px 0 rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+#status-line .wx { width: 18px; height: 18px; image-rendering: pixelated; vertical-align: -4px; margin-right: 5px; }
+
 #status-line .ahead { color: var(--accent); font-weight: 600; }
 #status-line .behind { color: var(--orange); font-weight: 600; margin-left: 4px; }
 #status-line .err { color: var(--red); }
@@ -455,6 +478,24 @@ html[data-theme="dark"] .cb:checked {
 }
 .ctx button { display: block; width: 100%; border: 0; background: none; border-radius: 4px; padding: 6px 12px; text-align: left; white-space: nowrap; }
 .ctx button:hover { background: var(--row-hover); }
+.ctx button:disabled { color: var(--dim); background: none; }
+.ctx-label { padding: 4px 12px 2px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--dim); }
+.ctx-sep { height: 1px; background: var(--border); margin: 4px 2px; }
+.ctx-input { width: 190px; }
+
+/* repo groups in the switcher */
+.dd-group {
+  display: flex; align-items: center; gap: 6px; width: 100%;
+  height: 28px; margin-top: 4px; padding: 0 9px;
+  border: 0; border-radius: var(--radius); background: none;
+  font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--dim); text-align: left;
+}
+.dd-group:hover { background: var(--row-hover); color: var(--text); }
+.dd-group .caret { width: 10px; flex: none; }
+.dd-group .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-group .cnt { font-weight: 500; }
+.dd-item.in-group, .dd-empty.in-group { padding-left: 25px; }
 
 /* drag & drop overlay */
 #panel.dragging::after {

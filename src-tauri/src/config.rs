@@ -1,4 +1,4 @@
-//! Persistent settings stored as JSON in %APPDATA%\git-widget\config.json.
+//! Persistent settings stored as JSON in %APPDATA%\gitling\config.json.
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -15,6 +15,8 @@ pub struct Settings {
     pub editor: String,
     /// "system" | "light" | "dark"
     pub theme: String,
+    /// Cozy mode: the repo tree + park banner, weather icons and the pot tray icon.
+    pub cozy: bool,
 }
 
 impl Default for Settings {
@@ -26,14 +28,27 @@ impl Default for Settings {
             pull_mode: "ff-only".into(),
             editor: "code".into(),
             theme: "system".into(),
+            cozy: true,
         }
     }
+}
+
+/// A named, collapsible group of repos in the repo switcher.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+#[serde(default)]
+pub struct RepoGroup {
+    pub name: String,
+    /// Repo paths in this group, in display order.
+    pub repos: Vec<String>,
+    pub collapsed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub repos: Vec<String>,
+    /// Repos not listed in any group show ungrouped, above the groups.
+    pub groups: Vec<RepoGroup>,
     pub current_repo: Option<String>,
     /// "flyout" | "pinned"
     pub mode: String,
@@ -46,6 +61,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             repos: vec![],
+            groups: vec![],
             current_repo: None,
             mode: "flyout".into(),
             pinned_pos: None,
@@ -57,7 +73,16 @@ impl Default for Config {
 
 pub fn dir() -> PathBuf {
     let base = std::env::var("APPDATA").unwrap_or_else(|_| ".".into());
-    PathBuf::from(base).join("git-widget")
+    PathBuf::from(base).join("gitling")
+}
+
+/// Moves settings over from the app's old name ("Git Widget") on first run.
+fn migrate_legacy_dir() {
+    let new = dir();
+    let old = new.with_file_name("git-widget");
+    if !new.exists() && old.join("config.json").exists() {
+        let _ = std::fs::rename(&old, &new);
+    }
 }
 
 fn file() -> PathBuf {
@@ -65,6 +90,7 @@ fn file() -> PathBuf {
 }
 
 pub fn load() -> Config {
+    migrate_legacy_dir();
     std::fs::read_to_string(file())
         .ok()
         .and_then(|s| serde_json::from_str(&s).ok())
