@@ -1300,8 +1300,6 @@ async function saveSettings(patch: Partial<Settings>) {
   if ("theme" in patch) applyTheme();
   if ("cozy" in patch) {
     S.gardenAt = 0;
-    lastTrayKey = "";
-    updateTray();
     loadGarden();
   }
   renderButtons();

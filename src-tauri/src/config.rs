@@ -15,7 +15,7 @@ pub struct Settings {
     pub editor: String,
     /// "system" | "light" | "dark"
     pub theme: String,
-    /// Cozy mode: the repo tree + park banner, weather icons and the pot tray icon.
+    /// Cozy mode: the repo tree + park banner and the status-line weather icons.
     pub cozy: bool,
 }
 

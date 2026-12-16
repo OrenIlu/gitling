@@ -251,9 +251,7 @@ fn remove_legacy_autostart() {
 }
 
 fn set_tray(app: &AppHandle, state: &str, tooltip: &str) {
-    let light = icon::taskbar_is_light();
-    let cozy = st(app).cfg.lock().unwrap().settings.cozy;
-    let key = format!("{state}|{light}|{cozy}|{tooltip}");
+    let key = format!("{state}|{tooltip}");
     {
         let s = st(app);
         let mut k = s.tray_key.lock().unwrap();
@@ -263,7 +261,7 @@ fn set_tray(app: &AppHandle, state: &str, tooltip: &str) {
         *k = key;
     }
     if let Some(tray) = app.tray_by_id("main") {
-        let rgba = if cozy { icon::render_pot(state) } else { icon::render(state, light) };
+        let rgba = icon::render_pot(state);
         let _ = tray.set_icon(Some(Image::new_owned(rgba, icon::SIZE, icon::SIZE)));
         let _ = tray.set_tooltip(Some(tooltip));
     }
@@ -308,10 +306,6 @@ fn save_settings(app: AppHandle, settings: Settings) -> Result<(), String> {
     save_now(&app);
     if old.launch_at_startup != settings.launch_at_startup {
         apply_autostart(&app, settings.launch_at_startup);
-    }
-    if old.cozy != settings.cozy {
-        // Redraw the tray icon in the other style on the next update.
-        st(&app).tray_key.lock().unwrap().clear();
     }
     if old.hotkey != settings.hotkey {
         register_hotkey(&app, &settings.hotkey)?;
@@ -615,9 +609,8 @@ fn build_tray(app: &tauri::App) -> tauri::Result<()> {
     let sep1 = PredefinedMenuItem::separator(app)?;
     let sep2 = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(app, &[&open, &sep1, &pull, &push, &settings, &sep2, &quit])?;
-    let light = icon::taskbar_is_light();
     TrayIconBuilder::with_id("main")
-        .icon(Image::new_owned(icon::render("clean", light), icon::SIZE, icon::SIZE))
+        .icon(Image::new_owned(icon::render_pot("clean"), icon::SIZE, icon::SIZE))
         .tooltip("Gitling")
         .menu(&menu)
         .show_menu_on_left_click(false)
