@@ -1,0 +1,52 @@
+# Builds the Windows installer when a version tag (v1.2.3) is pushed, signs the
+# update with the updater key, and publishes a GitHub Release with the
+# installer and latest.json (which installed copies of Gitling check).
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   TAURI_SIGNING_PRIVATE_KEY           contents of %USERPROFILE%\.tauri\gitling.key
+#   TAURI_SIGNING_PRIVATE_KEY_PASSWORD  contents of %USERPROFILE%\.tauri\gitling.key.password
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+
+      - run: npm ci
+
+      - name: Run the git-layer tests
+        run: cargo test --lib --manifest-path src-tauri/Cargo.toml
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          tagName: ${{ github.ref_name }}
+          releaseName: Gitling ${{ github.ref_name }}
+          releaseBody: |
+            **Download:** the `Gitling_…_x64-setup.exe` file under Assets below. Run it and Gitling appears in your tray (no admin rights needed).
+            Already installed? Gitling updates itself.
+          releaseDraft: false
+          prerelease: false
+          includeUpdaterJson: true

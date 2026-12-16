@@ -17,6 +17,10 @@ pub struct Settings {
     pub theme: String,
     /// Cozy mode: the repo tree + park banner and the status-line weather icons.
     pub cozy: bool,
+    /// Check GitHub Releases for a newer Gitling on startup and every few hours.
+    pub auto_update: bool,
+    /// The newest version the user was already notified about (one notification per version).
+    pub notified_version: String,
 }
 
 impl Default for Settings {
@@ -29,6 +33,8 @@ impl Default for Settings {
             editor: "code".into(),
             theme: "system".into(),
             cozy: true,
+            auto_update: true,
+            notified_version: String::new(),
         }
     }
 }

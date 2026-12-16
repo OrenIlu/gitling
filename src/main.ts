@@ -2,6 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
+import { Updater } from "./updater";
 import { GardenView, seasonFor, skyTimeFor, streakFrom, weatherIcon, type Weather } from "./garden";
 
 // ------------------------------------------------------------------ types
@@ -14,6 +16,8 @@ type Settings = {
   editor: string;
   theme: string;
   cozy: boolean;
+  auto_update: boolean;
+  notified_version: string;
 };
 type Config = {
   repos: string[];
@@ -675,6 +679,7 @@ function updateTray() {
     state = "error";
     tooltip = `${baseName(r)} · ${S.repoError}`;
   }
+  if (updater.available) tooltip += ` · Gitling ${updater.available.version} available`;
   const key = state + tooltip;
   if (key === lastTrayKey) return;
   lastTrayKey = key;
@@ -1277,6 +1282,8 @@ function showSettings() {
   $<HTMLInputElement>("set-editor").value = s.editor;
   $<HTMLSelectElement>("set-theme").value = s.theme;
   $<HTMLInputElement>("set-cozy").checked = s.cozy;
+  $<HTMLInputElement>("set-auto-update").checked = s.auto_update;
+  renderUpdate();
   $("set-note").textContent = "";
   $("main-view").hidden = true;
   $("settings-view").hidden = false;
@@ -1322,6 +1329,12 @@ $<HTMLSelectElement>("set-theme").addEventListener("change", (e) =>
 $<HTMLInputElement>("set-editor").addEventListener("change", (e) =>
   saveSettings({ editor: (e.target as HTMLInputElement).value.trim() || "code" })
 );
+$<HTMLInputElement>("set-auto-update").addEventListener("change", (e) => {
+  const on = (e.target as HTMLInputElement).checked;
+  saveSettings({ auto_update: on });
+  if (on) updater.check();
+});
+$("check-update").addEventListener("click", () => updater.check(true));
 $<HTMLInputElement>("set-cozy").addEventListener("change", (e) =>
   saveSettings({ cozy: (e.target as HTMLInputElement).checked })
 );
@@ -1435,6 +1448,53 @@ setInterval(() => {
   }
 }, 30_000);
 
+// ------------------------------------------------------------------ updates
+
+const updater = new Updater({
+  notifiedVersion: () => S.cfg.settings.notified_version,
+  markNotified: (v) => saveSettings({ notified_version: v }),
+  changed: () => {
+    renderUpdate();
+    lastTrayKey = "";
+    updateTray();
+  },
+});
+
+function renderUpdate() {
+  const bar = $("update-bar");
+  const u = updater.available;
+  const wasHidden = bar.hidden;
+  bar.hidden = !updater.showBanner;
+  if (u && !bar.hidden) {
+    const v = esc(u.version);
+    if (updater.phase === "downloading")
+      bar.innerHTML = `<span class="msg">Downloading Gitling ${v}… ${Math.round(updater.progress * 100)}%</span>
+        <span class="bar"><span style="width:${Math.round(updater.progress * 100)}%"></span></span>`;
+    else if (updater.phase === "installing") bar.innerHTML = `<span class="msg">Installing Gitling ${v}… it will reopen</span>`;
+    else if (updater.phase === "error")
+      bar.innerHTML = `<span class="msg err" title="${esc(updater.error)}">Update failed</span>
+        <button class="btn sm primary" data-upd="install">Retry</button><button class="upd-x" data-upd="later" title="Hide">✕</button>`;
+    else
+      bar.innerHTML = `<span class="msg">✨ Gitling ${v} is available</span>
+        <button class="btn sm primary" data-upd="install">Update</button><button class="upd-x" data-upd="later" title="Not now">✕</button>`;
+  }
+  const busy = updater.phase === "checking" || updater.phase === "downloading" || updater.phase === "installing";
+  $<HTMLButtonElement>("check-update").disabled = busy;
+  $("update-note").textContent = updater.note ? ` · ${updater.note}` : "";
+  if (wasHidden !== bar.hidden || !bar.hidden) reportHeight();
+}
+
+$("update-bar").addEventListener("click", (e) => {
+  const act = (e.target as HTMLElement).closest<HTMLElement>("[data-upd]")?.dataset.upd;
+  if (act === "install") updater.install();
+  else if (act === "later") updater.dismiss();
+});
+
+function autoCheckUpdates() {
+  if (import.meta.env.DEV || !S.cfg.settings.auto_update) return;
+  updater.check();
+}
+
 // ------------------------------------------------------------------ boot
 
 async function boot() {
@@ -1458,6 +1518,10 @@ async function boot() {
     panel.classList.add("enter");
     refresh();
   });
+  getVersion().then((v) => ($("app-version").textContent = `v${v}`));
+  setTimeout(autoCheckUpdates, 10_000);
+  setInterval(autoCheckUpdates, 30 * 60_000); // checks at most every 6 hours
+
   await listen<string>("tray-action", (e) => {
     if (e.payload === "pull") doPull();
     else if (e.payload === "push") doPush();

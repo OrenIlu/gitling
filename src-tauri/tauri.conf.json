@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Gitling",
-  "version": "0.1.0",
+  "version": "../package.json",
   "identifier": "com.orenilu.gitling",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -33,13 +33,38 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["msi", "nsis"],
+    "targets": [
+      "nsis"
+    ],
     "shortDescription": "Tiny tray git client",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
       "icons/128x128@2x.png",
       "icons/icon.ico"
-    ]
+    ],
+    "createUpdaterArtifacts": true,
+    "publisher": "OrenIlu",
+    "homepage": "https://github.com/OrenIlu/gitling",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "startMenuFolder": "Gitling",
+        "installerIcon": "icons/icon.ico",
+        "headerImage": "installer/header.bmp",
+        "sidebarImage": "installer/sidebar.bmp"
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDBGNTYxMzM5ODExNzAyQTEKUldTaEFoZUJPUk5XRDBtczMrWVNsY1FVbURpVU9kNy9BSEovMGMrVnlUMkJLMnRtdUdURjJMa0gK",
+      "endpoints": [
+        "https://github.com/OrenIlu/gitling/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

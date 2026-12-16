@@ -367,6 +367,22 @@ function park(o: GardenInput, G: Grid, W: number, H: number, gy: number, x0: num
   return sprites;
 }
 
+/** Colours for a scene's palette keys, for its season and time of day. */
+export function paletteFor(o: GardenInput): Record<string, string> {
+  return { ...BASE, ...SEASON[o.season], ...(o.time === "night" ? NIGHT : {}) };
+}
+
+/** Top and bottom colours of the sky gradient. */
+export function skyFor(o: GardenInput): [string, string] {
+  return o.weather === "rain" ? SKY_RAIN : o.weather === "snow" && o.time !== "night" ? SKY_SNOW : SKY[o.time];
+}
+
+/** Sky colour for row y of h, in 7 flat bands (pixel-art style). */
+export function skyBand(o: GardenInput, y: number, h: number): string {
+  const [top, bottom] = skyFor(o);
+  return mix(top, bottom, Math.round((y / (h - 1)) * 6) / 6);
+}
+
 // ------------------------------------------------------------------ view
 
 /** Owns the banner canvas: draws the static scene once per input change and animates the sprites. */
@@ -396,14 +412,13 @@ export class GardenView {
     }
     this.canvas.style.width = `${W * scale}px`;
     this.canvas.style.height = `${H * scale}px`;
-    this.pal = { ...BASE, ...SEASON[o.season], ...(o.time === "night" ? NIGHT : {}) };
+    this.pal = paletteFor(o);
     const { G, sprites } = drawScene(o, W);
     this.sprites = sprites;
     const b = this.bg.getContext("2d")!;
     // banded pixel sky
-    const [top, bottom] = o.weather === "rain" ? SKY_RAIN : o.weather === "snow" && o.time !== "night" ? SKY_SNOW : SKY[o.time];
     for (let y = 0; y < H; y++) {
-      b.fillStyle = mix(top, bottom, Math.round((y / (H - 1)) * 6) / 6);
+      b.fillStyle = skyBand(o, y, H);
       b.fillRect(0, y, W, 1);
     }
     for (let y = 0; y < H; y++)

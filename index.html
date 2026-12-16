@@ -34,6 +34,8 @@
           </button>
         </div>
 
+        <div id="update-bar" class="update-bar" hidden></div>
+
         <div id="garden" hidden>
           <canvas id="garden-cv"></canvas>
           <span id="garden-label"></span>
@@ -108,6 +110,14 @@
             <span>Cozy garden <span class="dim">· tree, park and weather</span></span>
             <input type="checkbox" id="set-cozy" class="switch" />
           </label>
+          <label class="set-row">
+            <span>Check for updates automatically</span>
+            <input type="checkbox" id="set-auto-update" class="switch" />
+          </label>
+          <div class="set-row">
+            <span>Gitling <span id="app-version" class="dim"></span><span id="update-note" class="update-note"></span></span>
+            <button id="check-update" class="btn sm">Check for updates</button>
+          </div>
           <div id="set-note" class="set-note"></div>
           <div class="set-foot">
             <span id="config-path" class="dim"></span>

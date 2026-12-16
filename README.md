@@ -4,6 +4,16 @@ A tiny Windows git client that lives in the system tray. View commits and branch
 
 Built with **Tauri 2** (Rust backend, vanilla TypeScript frontend). Git operations shell out to your installed `git.exe`, so your existing credentials, SSH keys and config just work.
 
+## Download
+
+1. Go to the [latest release](https://github.com/OrenIlu/gitling/releases/latest) and download `Gitling_…_x64-setup.exe` under **Assets**.
+2. Run it. It installs just for you (no admin rights needed) and Gitling appears in the system tray as a little sprout pot.
+3. Click the pot (or press **Win+Shift+G**), then **+ Add repository…**.
+
+Gitling needs [Git for Windows](https://git-scm.com/download/win). It checks for updates on its own, shows a banner and a notification when a new version is out, and installs it with one click. You can turn the automatic check off in Settings.
+
+The installer isn't code-signed yet, so Windows may show "Windows protected your PC" the first time. Click **More info → Run anyway**.
+
 ## Features
 
 - **Tray flyout:** left-click the tray icon to toggle. It sits above the tray, closes on blur or Esc, and sizes itself to its content (max 780 px, never taller than the screen).
@@ -18,7 +28,7 @@ Built with **Tauri 2** (Rust backend, vanilla TypeScript frontend). Git operatio
 - **Repo switcher:** saved repos. Add one with the folder picker or by dragging a folder onto the panel. Right-click a repo to move it into a group (or make a new one) or to remove it from the list. Groups collapse with a click (a collapsed group still shows the repo you're in), and right-clicking a group header renames, reorders or deletes it. Deleting a group keeps its repos, ungrouped.
 - **Background fetch** (off / 2 / 5 / 15 min). A file watcher refreshes status automatically.
 - **Cozy garden** (on by default, switch it off in Settings): a pixel-art tree that grows with the repo's commit count on a log scale, so a 50k-commit monorepo still fits. Extra branches add boughs, tags hang as fruit, contributors are birds, and today's push opens blossoms and sends up a kite. Sprout-blob visitors walk the park path, one per author active this week. Your daily commit streak brings wildflowers, then a dog (7 days) and a cat (14). Benches, a lamp, an arbor, a pond and an ice-cream cart unlock at 300 / 1k / 3k / 8k / 5k commits. The sky follows the time of day and the season, and rain falls while you're behind. The status line shows a weather icon (sun, cloud, rain, storm, moon).
-- **Settings:** launch at startup, hotkey, auto-fetch, pull mode (ff-only / merge / rebase), editor command, theme (follow Windows / light / dark), cozy garden.
+- **Settings:** launch at startup, hotkey, auto-fetch, pull mode (ff-only / merge / rebase), editor command, theme (follow Windows / light / dark), cozy garden, automatic update checks, plus the version and a **Check for updates** button.
 - Mica (Windows 11) or Acrylic (Windows 10 flyout) background, with a solid fallback.
 
 Settings are stored in `%APPDATA%\gitling\config.json`.
@@ -44,9 +54,29 @@ cd src-tauri; cargo test --lib
 npm run tauri build
 ```
 
-The MSI and NSIS installers are written to `src-tauri/target/release/bundle/`.
+The installer is written to `src-tauri/target/release/bundle/nsis/`. A local build needs the update-signing key in the environment (see below). Without it, the build still produces the installer but fails at the signing step.
+
+## Releasing a new version
+
+Releases are built and published by GitHub Actions (`.github/workflows/release.yml`) whenever a `v*` tag is pushed. The version lives in `package.json` only.
+
+```powershell
+npm version patch    # or minor / major: bumps package.json, commits and tags v0.1.1
+git push --follow-tags
+```
+
+The workflow builds the installer, signs the update and publishes a GitHub Release with the installer and `latest.json`. Installed copies of Gitling pick it up within a few hours, or straight away with **Settings → Check for updates**.
+
+One-time setup: the repo has two Actions secrets holding the update-signing key, which lives in `%USERPROFILE%\.tauri\` on the release machine:
+
+- `TAURI_SIGNING_PRIVATE_KEY` holds the contents of `gitling.key`.
+- `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` holds the contents of `gitling.key.password`.
+
+Keep a backup of that key. If it's lost, existing installs can't verify new updates and would have to reinstall by hand. The public half is in `src-tauri/tauri.conf.json`.
 
 To regenerate the app icons from the pixel-art pot: `powershell -File scripts/make-icons.ps1`. It writes every size straight into `src-tauri/icons` with crisp pixel scaling. Don't use `npx tauri icon`, which blurs pixel art.
+
+The installer's pixel art (the garden sidebar on the Welcome and Finish pages, and the pot in the page header) is drawn by the app's own garden renderer. Regenerate it with `npm run installer-art`, which writes `src-tauri/installer/*.bmp`.
 
 ## Project layout
 
