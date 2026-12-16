@@ -7,7 +7,7 @@ Built with **Tauri 2** (Rust backend, vanilla TypeScript frontend). Git operatio
 ## Download
 
 1. Go to the [latest release](https://github.com/OrenIlu/gitling/releases/latest) and download `Gitling_…_x64-setup.exe` under **Assets**.
-2. Run it. It installs just for you (no admin rights needed) and Gitling appears in the system tray as a little sprout pot.
+2. Run it. Windows may ask for permission to make changes, and the installer asks whether to install **just for you** or **for everyone** on the PC (into Program Files). Gitling then appears in the system tray as a little sprout pot.
 3. Click the pot (or press **Win+Shift+G**), then **+ Add repository…**.
 
 Gitling needs [Git for Windows](https://git-scm.com/download/win). It checks for updates on its own, shows a banner and a notification when a new version is out, and installs it with one click. You can turn the automatic check off in Settings.

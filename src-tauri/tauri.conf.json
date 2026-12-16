@@ -48,7 +48,7 @@
     "homepage": "https://github.com/OrenIlu/gitling",
     "windows": {
       "nsis": {
-        "installMode": "currentUser",
+        "installMode": "both",
         "startMenuFolder": "Gitling",
         "installerIcon": "icons/icon.ico",
         "headerImage": "installer/header.bmp",
