@@ -47,6 +47,7 @@ jobs:
           releaseBody: |
             **Download:** the `Gitling_…_x64-setup.exe` file under Assets below. Run it and Gitling appears in your tray (no admin rights needed).
             Already installed? Gitling updates itself.
+            [Code signing policy](https://github.com/OrenIlu/gitling#code-signing-policy) · [Privacy policy](https://github.com/OrenIlu/gitling#privacy-policy)
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true

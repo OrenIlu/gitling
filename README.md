@@ -12,7 +12,7 @@ Built with **Tauri 2** (Rust backend, vanilla TypeScript frontend). Git operatio
 
 Gitling needs [Git for Windows](https://git-scm.com/download/win). It checks for updates on its own, shows a banner and a notification when a new version is out, and installs it with one click. You can turn the automatic check off in Settings.
 
-The installer isn't code-signed yet, so Windows may show "Windows protected your PC" the first time. Click **More info → Run anyway**.
+The installer isn't code-signed yet, so Windows may show "Windows protected your PC" the first time. Click **More info → Run anyway**. See the [code signing policy](#code-signing-policy) and [privacy policy](#privacy-policy).
 
 ## Features
 
@@ -88,6 +88,24 @@ src-tauri/src/
   icon.rs            tray icon renderer (branch glyph + status dot)
   config.rs          JSON settings in %APPDATA%\gitling
 ```
+
+## Code signing policy
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [OrenIlu](https://github.com/OrenIlu)
+- Approvers: [OrenIlu](https://github.com/OrenIlu)
+
+Only installers built by this repository's GitHub Actions [release workflow](.github/workflows/release.yml) from its own source code are signed, and each release is approved by hand. Changes from anyone outside the team above are reviewed before they're merged. See also the [privacy policy](#privacy-policy).
+
+## Privacy policy
+
+Gitling collects no analytics, telemetry or personal data, and has no servers of its own. It makes network connections only in these cases:
+
+- **Git operations.** When you fetch, pull or push, or turn on auto-fetch in Settings, your installed `git.exe` talks to the remotes configured in your repositories, using your own git credentials.
+- **Update checks.** Gitling asks GitHub (`github.com`) whether a newer release exists, and downloads it only when you click **Update**. This sends nothing but a standard web request. You can turn off automatic checks in Settings.
+
+Your settings (the repo list, groups and preferences) stay on your PC in `%APPDATA%\gitling\config.json`. By default Gitling starts with Windows by adding itself to your user's startup programs. You can turn this off in Settings, and uninstalling removes it.
 
 ## License
 
