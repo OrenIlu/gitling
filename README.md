@@ -88,3 +88,7 @@ src-tauri/src/
   icon.rs            tray icon renderer (branch glyph + status dot)
   config.rs          JSON settings in %APPDATA%\gitling
 ```
+
+## License
+
+[MIT](LICENSE). Use it, change it and share it freely. It comes with no warranty.

@@ -2,6 +2,7 @@
 name = "gitling"
 version = "0.1.0"
 description = "A tiny tray git client for Windows"
+license = "MIT"
 edition = "2021"
 
 [lib]

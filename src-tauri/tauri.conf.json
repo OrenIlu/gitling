@@ -54,7 +54,8 @@
         "headerImage": "installer/header.bmp",
         "sidebarImage": "installer/sidebar.bmp"
       }
-    }
+    },
+    "copyright": "Copyright (c) 2026 Oren Ilutowich. MIT License."
   },
   "plugins": {
     "updater": {
